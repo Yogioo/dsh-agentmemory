@@ -85,7 +85,46 @@ meaningful() {
   [ -f "$PATCH" ] && grep -vE '^\s*(#|$)' "$PATCH" || true
 }
 
-write_patch() { # fresh file (used for create and for []-scaffold repair)
+# 1) Surgical repair: dsh scaffolds new profiles with a bare `[]` placeholder,
+#    and appending after it is invalid YAML ("end of the stream or a document
+#    separator is expected"). Remove ONLY the scaffold line(s) in place —
+#    comments and any other entries the user has are kept untouched.
+if [ -f "$PATCH" ] && meaningful | grep -qE '^\s*\[\s*\]\s*$'; then
+  sed -i -E '/^\s*\[\s*\]\s*$/d' "$PATCH"
+  echo "==> repaired $PATCH (removed the default [] scaffold line)"
+fi
+
+# 2) Idempotent skip / error / append / create
+if [ -f "$PATCH" ] && grep -qE '^\s*-\s*id:\s*agentmemory\s*$' "$PATCH"; then
+  echo "==> $PATCH already has 'id: agentmemory' — leaving it untouched."
+  echo "    (baseUrl/apiKey are read from there; edit the file to change them)"
+elif [ -f "$PATCH" ] && [ -n "$(meaningful)" ] && ! meaningful | grep -qE '^-\s'; then
+  echo "ERROR: $PATCH does not look like a top-level YAML list — add the entry manually:" >&2
+  cat <<'EOF' >&2
+- insert:
+    - id: agentmemory
+      name: dsh-agentmemory
+      config:
+        baseUrl: http://localhost:3111
+        apiKeyEnv: AGENTMEMORY_SECRET
+EOF
+  exit 1
+elif [ -f "$PATCH" ]; then
+  {
+    [ -s "$PATCH" ] && printf '\n'
+    printf '%s\n' "- insert:"
+    printf '%s\n' "    - id: agentmemory"
+    printf '%s\n' "      name: dsh-agentmemory"
+    printf '%s\n' "      config:"
+    printf '%s\n' "        baseUrl: $BASE_URL"
+    if [ -n "$API_KEY" ]; then
+      printf '%s\n' "        apiKey: $API_KEY"
+    else
+      printf '%s\n' "        apiKeyEnv: $API_KEY_ENV"
+    fi
+  } >> "$PATCH"
+  echo "==> registered in $PATCH"
+else
   {
     printf '%s\n' "# dsh-agentmemory patch entry (installed by $(basename "$0"), $(date +%F))"
     printf '%s\n' "- insert:"
@@ -99,42 +138,6 @@ write_patch() { # fresh file (used for create and for []-scaffold repair)
       printf '%s\n' "        apiKeyEnv: $API_KEY_ENV"
     fi
   } > "$PATCH"
-}
-
-if [ -f "$PATCH" ] && meaningful | grep -qE '^\s*\[\s*\]\s*$'; then
-  # dsh scaffolds new profiles with a bare `[]` placeholder. Appending after
-  # it is invalid YAML ("end of the stream or a document separator is
-  # expected"), so any file still carrying the scaffold is rewritten whole.
-  write_patch
-  echo "==> repaired $PATCH (removed the default [] scaffold)"
-elif [ -f "$PATCH" ] && grep -qE '^\s*-\s*id:\s*agentmemory\s*$' "$PATCH"; then
-  echo "==> $PATCH already has 'id: agentmemory' — leaving it untouched."
-  echo "    (baseUrl/apiKey are read from there; edit the file to change them)"
-elif [ -n "$(meaningful)" ] && ! meaningful | grep -qE '^-\s'; then
-  echo "ERROR: $PATCH does not look like a top-level YAML list — add the entry manually:" >&2
-  cat <<'EOF' >&2
-- insert:
-    - id: agentmemory
-      name: dsh-agentmemory
-      config:
-        baseUrl: http://localhost:3111
-        apiKeyEnv: AGENTMEMORY_SECRET
-EOF
-  exit 1
-else
-  {
-    [ -f "$PATCH" ] && [ -s "$PATCH" ] && printf '\n'
-    printf '%s\n' "- insert:"
-    printf '%s\n' "    - id: agentmemory"
-    printf '%s\n' "      name: dsh-agentmemory"
-    printf '%s\n' "      config:"
-    printf '%s\n' "        baseUrl: $BASE_URL"
-    if [ -n "$API_KEY" ]; then
-      printf '%s\n' "        apiKey: $API_KEY"
-    else
-      printf '%s\n' "        apiKeyEnv: $API_KEY_ENV"
-    fi
-  } >> "$PATCH"
   echo "==> registered in $PATCH"
 fi
 

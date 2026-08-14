@@ -1,6 +1,6 @@
 {
   "name": "dsh-agentmemory",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Agent-plane tool plugin: connects dsh to the agentmemory REST API (search / remember / forget / health)",
   "type": "module",
   "main": "lib/index.js",

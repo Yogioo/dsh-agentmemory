@@ -53,19 +53,30 @@ New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
 $patch = Join-Path $patchDir "cordis.patch.yml"
 
 # meaningful lines = file minus comments and blanks
+function Get-Meaningful([string[]]$Lines) {
+  @($Lines | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" -and -not $_.StartsWith("#") })
+}
+
 $meaningful = @()
 if (Test-Path $patch) {
-  foreach ($line in [System.IO.File]::ReadAllLines($patch)) {
-    $t = $line.Trim()
-    if ($t -eq "" -or $t.StartsWith("#")) { continue }
-    $meaningful += $t
-  }
+  $meaningful = Get-Meaningful ([System.IO.File]::ReadAllLines($patch))
 }
 $hasAgent    = @($meaningful | Where-Object { $_ -match '^-\s*id:\s*agentmemory\s*$' }).Count -gt 0
 $hasScaffold = @($meaningful | Where-Object { $_ -match '^\[\s*\]$' }).Count -gt 0
 
+# 1) Surgical repair: dsh scaffolds new profiles with a bare `[]` placeholder,
+#    and appending after it is invalid YAML ("end of the stream or a document
+#    separator is expected"). Remove ONLY the scaffold line(s) in place -
+#    comments and any other entries the user has are kept untouched.
+if ($hasScaffold) {
+  $kept = @([System.IO.File]::ReadAllLines($patch) | Where-Object { $_.Trim() -notmatch '^\[\s*\]$' })
+  [System.IO.File]::WriteAllLines($patch, $kept, (New-Object System.Text.ASCIIEncoding))
+  Write-Host "==> repaired $patch (removed the default [] scaffold line)"
+  $meaningful = Get-Meaningful $kept
+  $hasAgent   = @($meaningful | Where-Object { $_ -match '^-\s*id:\s*agentmemory\s*$' }).Count -gt 0
+}
+
 $entry = @(
-  "# dsh-agentmemory patch entry (installed by install.ps1)",
   "- insert:",
   "    - id: agentmemory",
   "      name: dsh-agentmemory",
@@ -78,20 +89,18 @@ if ($ApiKey) {
   $entry += "        apiKeyEnv: $ApiKeyEnv"
 }
 
-if ($hasAgent -and -not $hasScaffold) {
+# 2) Idempotent skip / error / append / create
+if ($hasAgent) {
   Write-Host "==> $patch already has 'id: agentmemory' - leaving it untouched."
   Write-Host "    (baseUrl/apiKey are read from there; edit the file to change them)"
-} elseif ($hasScaffold) {
-  # dsh scaffolds new profiles with a bare `[]` placeholder. Appending after
-  # it is invalid YAML ("end of the stream or a document separator is
-  # expected"), so any file still carrying the scaffold is rewritten whole.
-  Set-Content -Path $patch -Value $entry -Encoding ASCII
-  Write-Host "==> repaired $patch (removed the default [] scaffold)"
-} elseif ($meaningful.Count -gt 0 -and -not ($meaningful[0] -match '^-')) {
+} elseif ((Test-Path $patch) -and $meaningful.Count -gt 0 -and -not ($meaningful[0] -match '^-')) {
   Write-Error "$patch does not look like a top-level YAML list - fix it manually: replace the whole file with a single '- insert:' entry."
   exit 1
-} else {
+} elseif (Test-Path $patch) {
   Add-Content -Path $patch -Value @("", $entry) -Encoding ASCII
+  Write-Host "==> registered in $patch"
+} else {
+  Set-Content -Path $patch -Value $entry -Encoding ASCII
   Write-Host "==> registered in $patch"
 }
 
