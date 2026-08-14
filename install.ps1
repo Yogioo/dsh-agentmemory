@@ -1,0 +1,85 @@
+# dsh-agentmemory installer — Windows / PowerShell edition.
+#
+# Copies the plugin into $DSH_HOME\profiles\node_modules\dsh-agentmemory and
+# registers it in the profile's cordis.patch.yml. No manual dependency
+# linking: dsh maintains the flat fallback directory at every boot itself
+# (junctions on Windows — no admin rights needed).
+#
+# Idempotent: safe to re-run; an existing `id: agentmemory` patch entry is
+# left untouched (edit cordis.patch.yml by hand to change settings).
+#
+# Usage (from a terminal in the repo directory):
+#   powershell -ExecutionPolicy Bypass -File install.ps1
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -BaseUrl https://YOUR-HOST:9999
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -ApiKey <secret>
+#
+# Env override: DSH_HOME
+param(
+  [string]$BaseUrl   = "http://localhost:3111",
+  [string]$ApiKeyEnv = "AGENTMEMORY_SECRET",
+  [string]$ApiKey    = "",
+  [string]$Profile   = "web"
+)
+
+$ErrorActionPreference = "Stop"
+
+# --- resolve paths -----------------------------------------------------------
+$DSH_HOME = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE ".dsh" }
+$src      = Split-Path -Parent $MyInvocation.MyCommand.Path
+$target   = Join-Path $DSH_HOME "profiles\node_modules\dsh-agentmemory"
+
+Write-Host "==> target profile: $Profile  baseUrl: $BaseUrl"
+
+# --- sanity: dsh must be installed -------------------------------------------
+if (-not (Get-Command dsh -ErrorAction SilentlyContinue)) {
+  Write-Error "dsh not found on PATH — install it first: npm i -g @deepseek-ai/dsh"
+  exit 1
+}
+
+# --- copy plugin into the flat fallback directory ----------------------------
+if (Test-Path $target) { Remove-Item -Recurse -Force $target }
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+Copy-Item -Recurse -Force (Join-Path $src "lib")          (Join-Path $target "lib")
+Copy-Item -Force        (Join-Path $src "package.json")   (Join-Path $target "package.json")
+Write-Host "==> plugin copied to $target"
+
+# --- register in the profile's cordis.patch.yml -------------------------------
+$patchDir = Join-Path $DSH_HOME "profiles\$Profile"
+New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
+$patch = Join-Path $patchDir "cordis.patch.yml"
+
+if ((Test-Path $patch) -and (Select-String -Path $patch -Pattern '^\s*-\s*id:\s*agentmemory\s*$' -Quiet)) {
+  Write-Host "==> $patch already has 'id: agentmemory' — leaving it untouched."
+  Write-Host "    (baseUrl/apiKey are read from there; edit the file to change them)"
+} else {
+  $entry = @(
+    "",
+    "- insert:",
+    "    - id: agentmemory",
+    "      name: dsh-agentmemory",
+    "      config:",
+    "        baseUrl: $BaseUrl"
+  )
+  if ($ApiKey) {
+    $entry += "        apiKey: $ApiKey"
+  } else {
+    $entry += "        apiKeyEnv: $ApiKeyEnv"
+  }
+  Add-Content -Path $patch -Value $entry -Encoding ASCII
+  Write-Host "==> registered in $patch"
+}
+
+# --- next steps ----------------------------------------------------------------
+Write-Host ""
+Write-Host "Done. Next:"
+if ($ApiKey) {
+  Write-Host "  1. The secret is now in $patch (make sure the file is not world-readable)."
+} else {
+  Write-Host "  1. Make the secret visible to the dsh process. In PowerShell:"
+  Write-Host "       setx $ApiKeyEnv `"<secret>`""
+  Write-Host "     (setx persists for NEW terminals — then start dsh from a new one)"
+}
+Write-Host "  2. Restart dsh (close and relaunch 'dsh web', or restart your dsh service)."
+Write-Host "     cordis.patch.yml config edits hot-reload; a fresh plugin install needs a restart."
+Write-Host "  3. Verify: ask any agent to call memory_health, or"
+Write-Host "       curl.exe -s -H `"Authorization: Bearer %$ApiKeyEnv%`" $BaseUrl/agentmemory/health"

@@ -16,6 +16,8 @@ Registered tools (visible to every agent after a dsh restart):
 
 ## Quick install (from this repo)
 
+Linux / macOS / Git Bash on Windows:
+
 ```bash
 git clone https://github.com/Yogioo/dsh-agentmemory
 cd dsh-agentmemory
@@ -23,11 +25,22 @@ cd dsh-agentmemory
 ./install.sh --base-url https://YOUR-HOST:9999   # link a REMOTE agentmemory
 ```
 
-`install.sh` is idempotent: it copies the plugin into
-`~/.dsh/profiles/node_modules/`, links `@deepseek-ai/dsh-tools` /
-`@deepseek-ai/schemastery` from your global dsh install, and registers the
-entry in `~/.dsh/profiles/web/cordis.patch.yml`. Re-running never duplicates
-the patch entry.
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/Yogioo/dsh-agentmemory
+cd dsh-agentmemory
+powershell -ExecutionPolicy Bypass -File install.ps1                          # local
+powershell -ExecutionPolicy Bypass -File install.ps1 -BaseUrl https://YOUR-HOST:9999  # remote
+```
+
+Both installers are idempotent: they copy the plugin into
+`~/.dsh/profiles/node_modules/dsh-agentmemory/` and register the entry in
+`~/.dsh/profiles/web/cordis.patch.yml`. Re-running never duplicates the
+patch entry. No manual dependency linking is needed — **dsh itself
+maintains the flat fallback directory at every boot** (one link per package
+in the app's dependency closure: POSIX symlinks, Windows junctions — no
+admin rights).
 
 Then make the secret reach the dsh process (systemd does not read
 `~/.bashrc`) — add to `/etc/systemd/system/dsh.service`:
@@ -52,7 +65,8 @@ curl -sk -H "Authorization: Bearer $AGENTMEMORY_SECRET" \
 1. Copy this directory to `~/.dsh/profiles/node_modules/dsh-agentmemory/`
    (that flat fallback dir is where the dsh loader resolves out-of-tree
    plugins from).
-2. Symlink the peer deps from the global dsh install:
+2. *(Optional)* Symlink the peer deps from the global dsh install — usually
+   unnecessary, because dsh boot creates these links automatically:
    ```bash
    DSH_PKG=$(dirname "$(dirname "$(readlink -f "$(command -v dsh)")")")
    ln -s "$DSH_PKG/node_modules/@deepseek-ai/dsh-tools"   ~/.dsh/profiles/node_modules/@deepseek-ai/
@@ -82,6 +96,22 @@ curl -sk -H "Authorization: Bearer $AGENTMEMORY_SECRET" \
 Secret resolution order: `config.apiKey` → `process.env[apiKeyEnv]` →
 `apiKeyFile` (agentmemory's own `~/.agentmemory/.env`).
 
+## Cross-platform notes
+
+- **Code**: the plugin is pure Node ESM (`node:fs`, `node:os`, global
+  `fetch`, `AbortSignal.any`) — no native modules, same code runs on
+  Linux / macOS / Windows.
+- **Fallback directory**: `dsh` maintains `$DSH_HOME/profiles/node_modules`
+  at every boot (one junction/symlink per package in its dependency
+  closure), so on Windows no `ln`/admin rights are ever needed —
+  `install.ps1` only drops the plugin directory and patches the config.
+- **Git Bash users on Windows**: `install.sh` works too; its `ln` steps
+  skip anything already present.
+- **Restart**: on Linux with systemd: `sudo systemctl restart dsh`; on
+  Windows: close and relaunch `dsh web` (or restart whatever service runs
+  it). Config edits in `cordis.patch.yml` hot-reload; a fresh plugin
+  install needs a process restart.
+
 ## Notes
 
 - **Remote linking**: agentmemory's REST endpoint is reachable over the
@@ -89,8 +119,9 @@ Secret resolution order: `config.apiKey` → `process.env[apiKeyEnv]` →
   `https://<host>:9999` and share the secret — the only access control is
   that bearer token, so treat it like a password.
 - **Dependencies**: imports only `@deepseek-ai/dsh-tools` and
-  `@deepseek-ai/schemastery`, both resolved from the flat fallback
-  directory — no `pnpm install` or network access needed at runtime.
+  `@deepseek-ai/schemastery`; both live in dsh's own dependency closure and
+  are linked into the fallback directory automatically at dsh boot — no
+  `pnpm install` or network access needed at runtime.
 - **Restart**: `cordis.patch.yml` config edits hot-reload; plugin *code*
   changes need a dsh process restart.
 - **Shared stores**: with several machines on one memory store, tag

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# dsh-agentmemory installer — copy the plugin into a dsh profile's flat
-# fallback directory, link its @deepseek-ai/* deps from the global dsh
-# install, and register it in the profile's cordis.patch.yml.
+# dsh-agentmemory installer (Linux / macOS / Git Bash on Windows).
+# Copies the plugin into a dsh profile's flat fallback directory and
+# registers it in the profile's cordis.patch.yml. Dependency linking is
+# best-effort only: dsh itself maintains the fallback links at every boot
+# (POSIX symlinks; Windows junctions), so skipping the ln steps is fine.
+#
+# Windows PowerShell users: use install.ps1 instead of this script.
 #
 # Idempotent: safe to re-run; an existing `id: agentmemory` patch entry is
 # left untouched (edit cordis.patch.yml by hand to change settings).
@@ -38,19 +42,13 @@ done
 
 echo "==> target profile: $PROFILE  baseUrl: $BASE_URL"
 
-# --- locate the global dsh install (peer deps are linked from it) ----------
+# --- locate the global dsh install (optional: for best-effort dep links) ---
 DSH_BIN="$(command -v dsh || true)"
 if [ -z "$DSH_BIN" ]; then
   echo "ERROR: 'dsh' not found on PATH. Install it first: npm i -g @deepseek-ai/dsh" >&2
   exit 1
 fi
 DSH_PKG="$(dirname "$(dirname "$(readlink -f "$DSH_BIN")")")"
-for dep in dsh-tools schemastery; do
-  [ -d "$DSH_PKG/node_modules/@deepseek-ai/$dep" ] || {
-    echo "ERROR: $DSH_PKG/node_modules/@deepseek-ai/$dep not found (dsh layout unexpected)" >&2
-    exit 1
-  }
-done
 echo "==> global dsh package: $DSH_PKG"
 
 # --- copy plugin into the flat fallback directory --------------------------
@@ -62,10 +60,21 @@ cp -a "$SRC/lib/." "$TARGET/dsh-agentmemory/lib/"
 cp -a "$SRC/package.json" "$TARGET/dsh-agentmemory/package.json"
 echo "==> plugin copied to $TARGET/dsh-agentmemory"
 
-# --- link peer deps from the global dsh install -----------------------------
-ln -sfn "$DSH_PKG/node_modules/@deepseek-ai/dsh-tools"   "$TARGET/@deepseek-ai/dsh-tools"
-ln -sfn "$DSH_PKG/node_modules/@deepseek-ai/schemastery" "$TARGET/@deepseek-ai/schemastery"
-echo "==> linked @deepseek-ai/dsh-tools, @deepseek-ai/schemastery"
+# --- best-effort peer-dep links (usually already maintained by dsh boot) ----
+for dep in dsh-tools schemastery; do
+  LINK="$TARGET/@deepseek-ai/$dep"
+  if [ -e "$LINK" ] || [ -L "$LINK" ]; then
+    echo "==> $LINK already present — skipping (dsh boot maintains the fallback)"
+  elif [ -d "$DSH_PKG/node_modules/@deepseek-ai/$dep" ]; then
+    if ln -sfn "$DSH_PKG/node_modules/@deepseek-ai/$dep" "$LINK" 2>/dev/null; then
+      echo "==> linked $dep (dsh would have created this at next boot anyway)"
+    else
+      echo "warning: could not link $dep — dsh will create it at next boot"
+    fi
+  else
+    echo "warning: $DSH_PKG/node_modules/@deepseek-ai/$dep not found — dsh will create the link at next boot"
+  fi
+done
 
 # --- register in the profile's cordis.patch.yml -----------------------------
 PATCH="$DSH_HOME/profiles/$PROFILE/cordis.patch.yml"
