@@ -1,9 +1,13 @@
-# dsh-agentmemory installer — Windows / PowerShell edition.
+# dsh-agentmemory installer - Windows / PowerShell edition.
 #
 # Copies the plugin into $DSH_HOME\profiles\node_modules\dsh-agentmemory and
 # registers it in the profile's cordis.patch.yml. No manual dependency
 # linking: dsh maintains the flat fallback directory at every boot itself
-# (junctions on Windows — no admin rights needed).
+# (junctions on Windows - no admin rights needed).
+#
+# NOTE: keep this file pure ASCII. Windows PowerShell 5.1 reads .ps1 files
+# with the system ANSI codepage unless a UTF-8 BOM is present, so any
+# non-ASCII character (em-dash, CJK, ...) turns into mojibake on screen.
 #
 # Idempotent: safe to re-run; an existing `id: agentmemory` patch entry is
 # left untouched (edit cordis.patch.yml by hand to change settings).
@@ -32,7 +36,7 @@ Write-Host "==> target profile: $Profile  baseUrl: $BaseUrl"
 
 # --- sanity: dsh must be installed -------------------------------------------
 if (-not (Get-Command dsh -ErrorAction SilentlyContinue)) {
-  Write-Error "dsh not found on PATH — install it first: npm i -g @deepseek-ai/dsh"
+  Write-Error "dsh not found on PATH - install it first: npm i -g @deepseek-ai/dsh"
   exit 1
 }
 
@@ -49,7 +53,7 @@ New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
 $patch = Join-Path $patchDir "cordis.patch.yml"
 
 if ((Test-Path $patch) -and (Select-String -Path $patch -Pattern '^\s*-\s*id:\s*agentmemory\s*$' -Quiet)) {
-  Write-Host "==> $patch already has 'id: agentmemory' — leaving it untouched."
+  Write-Host "==> $patch already has 'id: agentmemory' - leaving it untouched."
   Write-Host "    (baseUrl/apiKey are read from there; edit the file to change them)"
 } else {
   $entry = @(
@@ -77,9 +81,10 @@ if ($ApiKey) {
 } else {
   Write-Host "  1. Make the secret visible to the dsh process. In PowerShell:"
   Write-Host "       setx $ApiKeyEnv `"<secret>`""
-  Write-Host "     (setx persists for NEW terminals — then start dsh from a new one)"
+  Write-Host "     (setx persists for NEW terminals - then start dsh from a new one)"
 }
 Write-Host "  2. Restart dsh (close and relaunch 'dsh web', or restart your dsh service)."
 Write-Host "     cordis.patch.yml config edits hot-reload; a fresh plugin install needs a restart."
-Write-Host "  3. Verify: ask any agent to call memory_health, or"
-Write-Host "       curl.exe -s -H `"Authorization: Bearer %$ApiKeyEnv%`" $BaseUrl/agentmemory/health"
+Write-Host "  3. Verify, in PowerShell:"
+Write-Host "       curl.exe -s -H `"Authorization: Bearer `$env:$ApiKeyEnv`" $BaseUrl/agentmemory/health"
+Write-Host "     (must print a JSON health payload; then ask any agent to call memory_health)"
