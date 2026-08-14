@@ -14,7 +14,7 @@
 #
 # Usage (from a terminal in the repo directory):
 #   powershell -ExecutionPolicy Bypass -File install.ps1
-#   powershell -ExecutionPolicy Bypass -File install.ps1 -BaseUrl https://YOUR-HOST:9999
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -BaseUrl https://<your-host>:9999
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -ApiKey <secret>
 #
 # Env override: DSH_HOME

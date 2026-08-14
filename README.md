@@ -22,7 +22,7 @@ Linux / macOS / Git Bash on Windows:
 git clone https://github.com/Yogioo/dsh-agentmemory
 cd dsh-agentmemory
 ./install.sh                       # agentmemory on the same machine
-./install.sh --base-url https://YOUR-HOST:9999   # link a REMOTE agentmemory
+./install.sh --base-url https://<your-host>:9999   # link a REMOTE agentmemory
 ```
 
 Windows (PowerShell):
@@ -31,7 +31,7 @@ Windows (PowerShell):
 git clone https://github.com/Yogioo/dsh-agentmemory
 cd dsh-agentmemory
 powershell -ExecutionPolicy Bypass -File install.ps1                          # local
-powershell -ExecutionPolicy Bypass -File install.ps1 -BaseUrl https://YOUR-HOST:9999  # remote
+powershell -ExecutionPolicy Bypass -File install.ps1 -BaseUrl https://<your-host>:9999  # remote
 ```
 
 Both installers are idempotent: they copy the plugin into
@@ -41,6 +41,10 @@ patch entry. No manual dependency linking is needed — **dsh itself
 maintains the flat fallback directory at every boot** (one link per package
 in the app's dependency closure: POSIX symlinks, Windows junctions — no
 admin rights).
+
+> Replace `<your-host>` with the hostname of your agentmemory server (for a
+> same-machine install, omit `--base-url`/`-BaseUrl` entirely and the
+> default `http://localhost:3111` is used).
 
 Then make the secret reach the dsh process (systemd does not read
 `~/.bashrc`) — add to `/etc/systemd/system/dsh.service`:
@@ -57,7 +61,7 @@ Verify: ask any agent to call `memory_health`, or
 curl -s -H "Authorization: Bearer $AGENTMEMORY_SECRET" \
   http://localhost:3111/agentmemory/health        # local
 curl -sk -H "Authorization: Bearer $AGENTMEMORY_SECRET" \
-  https://YOUR-HOST:9999/agentmemory/health # remote
+  https://<your-host>:9999/agentmemory/health # remote
 ```
 
 ## Manual install (fallback)

@@ -12,7 +12,7 @@
 #
 # Usage:
 #   ./install.sh                          # local agentmemory (default)
-#   ./install.sh --base-url https://YOUR-HOST:9999
+#   ./install.sh --base-url https://<your-host>:9999
 #   ./install.sh --api-key <secret>       # literal key, overrides env
 #   ./install.sh --profile headless
 #
