@@ -52,24 +52,46 @@ $patchDir = Join-Path $DSH_HOME "profiles\$Profile"
 New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
 $patch = Join-Path $patchDir "cordis.patch.yml"
 
-if ((Test-Path $patch) -and (Select-String -Path $patch -Pattern '^\s*-\s*id:\s*agentmemory\s*$' -Quiet)) {
+# meaningful lines = file minus comments and blanks
+$meaningful = @()
+if (Test-Path $patch) {
+  foreach ($line in [System.IO.File]::ReadAllLines($patch)) {
+    $t = $line.Trim()
+    if ($t -eq "" -or $t.StartsWith("#")) { continue }
+    $meaningful += $t
+  }
+}
+$hasAgent    = @($meaningful | Where-Object { $_ -match '^-\s*id:\s*agentmemory\s*$' }).Count -gt 0
+$hasScaffold = @($meaningful | Where-Object { $_ -match '^\[\s*\]$' }).Count -gt 0
+
+$entry = @(
+  "# dsh-agentmemory patch entry (installed by install.ps1)",
+  "- insert:",
+  "    - id: agentmemory",
+  "      name: dsh-agentmemory",
+  "      config:",
+  "        baseUrl: $BaseUrl"
+)
+if ($ApiKey) {
+  $entry += "        apiKey: $ApiKey"
+} else {
+  $entry += "        apiKeyEnv: $ApiKeyEnv"
+}
+
+if ($hasAgent -and -not $hasScaffold) {
   Write-Host "==> $patch already has 'id: agentmemory' - leaving it untouched."
   Write-Host "    (baseUrl/apiKey are read from there; edit the file to change them)"
+} elseif ($hasScaffold) {
+  # dsh scaffolds new profiles with a bare `[]` placeholder. Appending after
+  # it is invalid YAML ("end of the stream or a document separator is
+  # expected"), so any file still carrying the scaffold is rewritten whole.
+  Set-Content -Path $patch -Value $entry -Encoding ASCII
+  Write-Host "==> repaired $patch (removed the default [] scaffold)"
+} elseif ($meaningful.Count -gt 0 -and -not ($meaningful[0] -match '^-')) {
+  Write-Error "$patch does not look like a top-level YAML list - fix it manually: replace the whole file with a single '- insert:' entry."
+  exit 1
 } else {
-  $entry = @(
-    "",
-    "- insert:",
-    "    - id: agentmemory",
-    "      name: dsh-agentmemory",
-    "      config:",
-    "        baseUrl: $BaseUrl"
-  )
-  if ($ApiKey) {
-    $entry += "        apiKey: $ApiKey"
-  } else {
-    $entry += "        apiKeyEnv: $ApiKeyEnv"
-  }
-  Add-Content -Path $patch -Value $entry -Encoding ASCII
+  Add-Content -Path $patch -Value @("", $entry) -Encoding ASCII
   Write-Host "==> registered in $patch"
 }
 
